@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Sheets Radio Player</title>
+    <!-- Load hls.js library for M3U8 support -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --secondary-color: #f8f9fa;
+            --text-color: #343a40;
+            --border-color: #dee2e6;
+            --hover-bg: #e9ecef;
+            --active-bg: #cfe2ff;
+            --danger-color: #dc3545;
+            --success-color: #28a745;
+            --warning-color: #ffc107;
+            --info-color: #17a2b8;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f7f6;
+            color: var(--text-color);
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 20px auto;
+            background: #fff;
+            padding: 20px 30px 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--primary-color);
+            margin-bottom: 20px;
+        }
+
+        .player-status-area {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            min-height: 30px;
+            margin-bottom: 15px;
+            padding: 8px 15px;
+            background-color: var(--secondary-color);
+            border-radius: 8px;
+            font-weight: bold;
+            color: var(--text-color);
+            flex-wrap: wrap;
+            font-size: 0.9em;
+            transition: all 0.3s ease;
+        }
+
+        .player-status-area.playing {
+            background-color: var(--active-bg);
+            color: var(--primary-color);
+        }
+
+        .player-status-area.error {
+            background-color: rgba(220, 53, 69, 0.1);
+            color: var(--danger-color);
+        }
+
+        .player-status-area .status-text {
+            font-weight: normal;
+        }
+
+        .speaker-animation {
+            display: flex;
+            align-items: center;
+            height: 16px;
+            gap: 2px;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+        }
+
+        .speaker-animation.playing {
+            opacity: 1;
+        }
+
+        .speaker-animation .bar {
+            width: 3px;
+            height: 100%;
+            background: var(--primary-color);
+            transform-origin: bottom;
+            animation: speaker-wave 0.8s ease-in-out infinite;
+        }
+
+        .speaker-animation .bar:nth-child(1) { animation-delay: 0.1s; }
+        .speaker-animation .bar:nth-child(2) { animation-delay: 0.2s; }
+        .speaker-animation .bar:nth-child(3) { animation-delay: 0.3s; }
+        .speaker-animation .bar:nth-child(4) { animation-delay: 0.4s; }
+
+        @keyframes speaker-wave {
+            0%, 100% { transform: scaleY(0.2); }
+            50% { transform: scaleY(1.0); }
+        }
+
+        .current-radio-player-status {
+            display: none;
+            align-items: center;
+            padding: 15px;
+            margin-bottom: 20px;
+            background-color: var(--primary-color);
+            color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+        }
+        
+        .current-radio-player-status.active {
+            display: flex;
+            animation: fadeIn 0.5s ease;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        #current-radio-icon {
+            width: 50px;
+            height: 50px;
+            border-radius: 8px;
+            margin-right: 15px;
+            object-fit: cover;
+            background-color: #fff;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .current-radio-info {
+            flex-grow: 1;
+        }
+
+        #current-radio-name {
+            font-weight: bold;
+            font-size: 1.2em;
+            margin-bottom: 5px;
+        }
+
+        #current-radio-status {
+            font-size: 0.9em;
+            opacity: 0.9;
+        }
+
+        #stop-radio-button, .play-station-button {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        #stop-radio-button:hover, .play-station-button:hover {
+            opacity: 0.85;
+            transform: translateY(-2px);
+        }
+        
+        #stop-radio-button:active, .play-station-button:active {
+            transform: translateY(0);
+        }
+
+        #stop-radio-button {
+            background-color: var(--danger-color);
+            color: white;
+            margin-left: 10px;
+        }
+
+        .play-station-button {
+            background-color: var(--success-color);
+            color: white;
+            font-size: 0.9em;
+        }
+        
+        .play-station-button.playing {
+            background-color: var(--warning-color);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            margin-top: 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+
+        th {
+            background-color: var(--secondary-color);
+            font-weight: bold;
+            color: var(--text-color);
+            font-size: 0.95em;
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        tbody tr {
+            transition: background-color 0.2s ease;
+        }
+
+        tbody tr:hover {
+            background-color: var(--hover-bg);
+        }
+
+        tbody tr.active-playing-row {
+            background-color: var(--active-bg);
+            font-weight: bold;
+        }
+
+        td img.table-radio-icon {
+            width: 40px;
+            height: 40px;
+            object-fit: cover;
+            border-radius: 6px;
+            vertical-align: middle;
+            margin-right: 8px;
+        }
+        
+        td .icon-placeholder {
+            font-size: 24px;
+            margin-right: 8px;
+            display: inline-block;
+            width: 40px;
+            text-align: center;
+        }
+
+        td:nth-child(1) {
+            width: 60px;
+            padding-right: 0;
+        }
+        
+        td:nth-child(2) {
+        }
+        
+        td:nth-child(3) {
+            width: 100px;
+            text-align: center;
+        }
+
+        .loading, .error {
+            text-align: center;
+            font-style: italic;
+            margin-top: 15px;
+            margin-bottom: 15px;
+            color: #666;
+        }
+        
+        .error { 
+            color: var(--danger-color); 
+            font-weight: bold; 
+        }
+
+        .loading-notification {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 20px 30px;
+            border-radius: 8px;
+            z-index: 1000;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+        
+        .loading-notification.active {
+            display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+        
+        .loading-spinner {
+            width: 20px;
+            height: 20px;
+            border: 2px solid transparent;
+            border-top: 2px solid white;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .stream-type-badge {
+            display: inline-block;
+            padding: 2px 6px;
+            font-size: 0.7em;
+            border-radius: 4px;
+            margin-left: 8px;
+            background-color: var(--info-color);
+            color: white;
+        }
+
+        /* Responsive styles */
+        @media (max-width: 768px) {
+            .container {
+                padding: 15px;
+                margin: 10px;
+            }
+            
+            .current-radio-player-status {
+                flex-direction: column;
+                text-align: center;
+                gap: 10px;
+            }
+            
+            #current-radio-icon {
+                margin-right: 0;
+            }
+            
+            .current-radio-info {
+                width: 100%;
+            }
+            
+            #stop-radio-button {
+                margin-left: 0;
+                width: 100%;
+                justify-content: center;
+            }
+            
+            table {
+                font-size: 0.9em;
+            }
+            
+            td:nth-child(1) {
+                width: 50px;
+            }
+            
+            td:nth-child(3) {
+                width: 80px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            h1 {
+                font-size: 1.5em;
+            }
+            
+            .player-status-area {
+                font-size: 0.8em;
+            }
+            
+            table {
+                font-size: 0.8em;
+            }
+            
+            td, th {
+                padding: 8px 6px;
+            }
+            
+            .play-station-button {
+                padding: 6px 10px;
+                font-size: 0.8em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Radio Player</h1>
+
+        <div class="player-status-area" id="player-general-status-area">
+            <span id="player-status-text">Status: Idle</span>
+            <span id="general-playing-station-name" style="font-weight: normal; margin-left: 5px;"></span>
+            <div class="speaker-animation" id="speaker-animation">
+                <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+            </div>
+        </div>
+
+        <div class="current-radio-player-status" id="current-radio-player-status">
+            <img id="current-radio-icon" src="#" alt="Radio Icon">
+            <div class="current-radio-info">
+                <div id="current-radio-name">Station Name</div>
+                <div id="current-radio-status">Now Playing</div>
+            </div>
+            <button id="stop-radio-button">
+                <span class="icon">⏹️</span> Stop
+            </button>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th colspan="2">Station</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="radio-table-body">
+                <!-- Stations will be loaded here -->
+            </tbody>
+        </table>
+
+        <p class="loading" id="loading-message" style="display: none;">Loading stations...</p>
+        <p class="error" id="error-message" style="display: none;"></p>
+    </div>
+
+    <!-- Loading notification -->
+    <div class="loading-notification" id="loading-notification">
+        <div class="loading-spinner"></div>
+        <span>Please wait, loading station...</span>
+    </div>
+
+    <script>
+        // --- GOOGLE SHEETS CONFIGURATION ---
+        // Your published Google Sheet CSV URL
+        const GOOGLE_SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR6kZ5zXyFxVhSjoGRBbdI99-l0F5GVtJm94GFzcNyt3pne8-7eLfawLzLqzw4tkp4wi66xyeaseeDX/pub?output=csv'; 
+
+        // Ensure these match your Google Sheet's column headers
+        const FIELD_NAME_NAME = 'Title';
+        const FIELD_NAME_ICON = 'thumbsheet'; 
+        const FIELD_NAME_STREAM_URL = 'Url'; 
+
+        // DOM Elements
+        const radioTableBody = document.getElementById('radio-table-body');
+
+        const playerStatusArea = document.getElementById('player-general-status-area');
+        const playerStatusText = document.getElementById('player-status-text');
+        const generalPlayingStationNameSpan = document.getElementById('general-playing-station-name');
+        const speakerAnimation = document.getElementById('speaker-animation');
+
+        const currentRadioPlayerStatusDiv = document.getElementById('current-radio-player-status');
+        const currentRadioIconImg = document.getElementById('current-radio-icon');
+        const currentRadioNameSpan = document.getElementById('current-radio-name');
+        const currentRadioStatusSpan = document.getElementById('current-radio-status');
+        const stopRadioButton = document.getElementById('stop-radio-button');
+
+        const loadingMessage = document.getElementById('loading-message');
+        const errorMessage = document.getElementById('error-message');
+        const loadingNotification = document.getElementById('loading-notification');
+
+        // Audio player variables
+        let audioPlayer = null;
+        let hlsPlayer = null;
+        let currentPlayingRow = null;
+        let currentStationInfo = null; // { name, iconUrl, streamUrl }
+        let isPlaying = false;
+        let loadingTimeout = null;
+
+        function updateGeneralStatus(status, stationName = '', isPlayingAudio = false) {
+            playerStatusText.textContent = status;
+            generalPlayingStationNameSpan.textContent = stationName;
+            
+            // Update status area styling
+            playerStatusArea.classList.remove('playing', 'error');
+            if (isPlayingAudio) {
+                playerStatusArea.classList.add('playing');
+                speakerAnimation.classList.add('playing');
+            } else {
+                speakerAnimation.classList.remove('playing');
+            }
+            
+            // Update current radio status if active
+            if (currentStationInfo && currentRadioPlayerStatusDiv.classList.contains('active')) {
+                currentRadioStatusSpan.textContent = isPlayingAudio ? 'Now Playing' : 'Paused';
+            }
+        }
+
+        function showLoading(message = "Loading stations...") {
+            loadingMessage.textContent = message;
+            loadingMessage.style.display = 'block';
+            errorMessage.style.display = 'none';
+            radioTableBody.innerHTML = '';
+            updateGeneralStatus('Status: Loading...');
+            hideCurrentPlayerStatus();
+        }
+
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorMessage.style.display = 'block';
+            loadingMessage.style.display = 'none';
+            playerStatusArea.classList.add('error');
+            updateGeneralStatus('Status: Error', 'Failed to load channels');
+            hideCurrentPlayerStatus();
+        }
+
+        function hideMessages() {
+            loadingMessage.style.display = 'none';
+            errorMessage.style.display = 'none';
+            playerStatusArea.classList.remove('error');
+        }
+
+        function hideCurrentPlayerStatus() {
+            currentRadioPlayerStatusDiv.classList.remove('active');
+        }
+
+        function showCurrentPlayerStatus() {
+            currentRadioPlayerStatusDiv.classList.add('active');
+        }
+
+        function showLoadingNotification() {
+            loadingNotification.classList.add('active');
+        }
+
+        function hideLoadingNotification() {
+            loadingNotification.classList.remove('active');
+        }
+
+        /**
+         * Simple CSV parser that returns an array of objects.
+         * Assumes the first row is the header.
+         */
+        function parseCSV(csv) {
+            const lines = csv.split('\n').filter(line => line.trim() !== '');
+            if (lines.length === 0) return [];
+
+            // Simple assumption: headers are on the first line, separated by commas.
+            // Be careful if your CSV contains commas inside field data.
+            const headers = lines[0].split(',').map(h => h.trim());
+            const records = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].split(',');
+                const record = {};
+                if (values.length === headers.length) {
+                    for (let j = 0; j < headers.length; j++) {
+                        record[headers[j]] = values[j].trim();
+                    }
+                    records.push(record);
+                }
+            }
+            return records;
+        }
+
+        /**
+         * Check if a URL is an M3U8 stream
+         */
+        function isM3U8Stream(url) {
+            return url.toLowerCase().includes('.m3u8') || 
+                   url.toLowerCase().includes('application/vnd.apple.mpegurl') ||
+                   url.toLowerCase().includes('application/x-mpegurl');
+        }
+
+        /**
+         * Initialize audio player for regular streams
+         */
+        function initAudioPlayer() {
+            if (audioPlayer) {
+                audioPlayer.pause();
+                audioPlayer = null;
+            }
+            
+            audioPlayer = new Audio();
+            audioPlayer.crossOrigin = "anonymous";
+            
+            // Set up event listeners for the audio player
+            audioPlayer.addEventListener('play', handleAudioPlay);
+            audioPlayer.addEventListener('pause', handleAudioPause);
+            audioPlayer.addEventListener('ended', handleAudioEnded);
+            audioPlayer.addEventListener('waiting', handleAudioWaiting);
+            audioPlayer.addEventListener('stalled', handleAudioStalled);
+            audioPlayer.addEventListener('error', handleAudioError);
+            
+            return audioPlayer;
+        }
+
+        /**
+         * Initialize HLS player for M3U8 streams
+         */
+        function initHLSPlayer(streamUrl) {
+            // Clean up existing players
+            if (hlsPlayer) {
+                hlsPlayer.destroy();
+                hlsPlayer = null;
+            }
+            
+            if (audioPlayer) {
+                audioPlayer.pause();
+                audioPlayer = null;
+            }
+            
+            // Create new audio element
+            audioPlayer = new Audio();
+            audioPlayer.crossOrigin = "anonymous";
+            
+            // Check if HLS.js is supported
+            if (Hls.isSupported()) {
+                hlsPlayer = new Hls({
+                    enableWorker: false, // Disable worker for better performance
+                    lowLatencyMode: true,
+                    backBufferLength: 90
+                });
+                
+                hlsPlayer.loadSource(streamUrl);
+                hlsPlayer.attachMedia(audioPlayer);
+                
+                // Set up HLS event listeners
+                hlsPlayer.on(Hls.Events.MANIFEST_PARSED, function() {
+                    console.log("HLS manifest parsed successfully");
+                });
+                
+                hlsPlayer.on(Hls.Events.ERROR, function(event, data) {
+                    console.error("HLS error:", data);
+                    if (data.fatal) {
+                        switch(data.type) {
+                            case Hls.ErrorTypes.NETWORK_ERROR:
+                                showError(`Network error: ${data.details}. Please try another station.`);
+                                hlsPlayer.startLoad();
+                                break;
+                            case Hls.ErrorTypes.MEDIA_ERROR:
+                                showError(`Media error: ${data.details}. Please try another station.`);
+                                hlsPlayer.recoverMediaError();
+                                break;
+                            default:
+                                showError(`Fatal HLS error: ${data.details}. Cannot recover.`);
+                                stopRadio();
+                                break;
+                        }
+                    }
+                });
+                
+            } else if (audioPlayer.canPlayType('application/vnd.apple.mpegurl')) {
+                // Safari has native HLS support
+                audioPlayer.src = streamUrl;
+            } else {
+                showError("HLS is not supported in your browser. Please try a different browser like Chrome or Firefox.");
+                return false;
+            }
+            
+            // Set up audio event listeners
+            audioPlayer.addEventListener('play', handleAudioPlay);
+            audioPlayer.addEventListener('pause', handleAudioPause);
+            audioPlayer.addEventListener('ended', handleAudioEnded);
+            audioPlayer.addEventListener('waiting', handleAudioWaiting);
+            audioPlayer.addEventListener('stalled', handleAudioStalled);
+            audioPlayer.addEventListener('error', handleAudioError);
+            
+            return true;
+        }
+
+        /**
+         * Audio event handlers
+         */
+        function handleAudioPlay() {
+            isPlaying = true;
+            if (audioPlayer.currentSrc && currentStationInfo) {
+                updateGeneralStatus('Status: Playing', currentStationInfo.name, true);
+            } else {
+                updateGeneralStatus('Status: Playing', 'Audio stream', true);
+            }
+        }
+
+        function handleAudioPause() {
+            isPlaying = false;
+            if (audioPlayer.currentSrc) {
+                updateGeneralStatus('Status: Paused', currentStationInfo ? currentStationInfo.name : 'Audio stream', false);
+            }
+        }
+
+        function handleAudioEnded() {
+            isPlaying = false;
+            updateGeneralStatus('Status: Ended', 'Select another station', false);
+            hideCurrentPlayerStatus();
+            if (currentPlayingRow) {
+                currentPlayingRow.classList.remove('active-playing-row');
+                const playButton = currentPlayingRow.querySelector('.play-station-button');
+                if (playButton) {
+                    playButton.textContent = 'Play';
+                    playButton.classList.remove('playing');
+                }
+                currentPlayingRow = null;
+            }
+            currentStationInfo = null;
+        }
+
+        function handleAudioWaiting() {
+            updateGeneralStatus('Status: Buffering...', currentStationInfo ? currentStationInfo.name : '', true);
+        }
+
+        function handleAudioStalled() {
+            updateGeneralStatus('Status: Stalled...', currentStationInfo ? currentStationInfo.name : '', false);
+        }
+
+        function handleAudioError(e) {
+            // Clear any loading timeout and hide notification
+            if (loadingTimeout) {
+                clearTimeout(loadingTimeout);
+                hideLoadingNotification();
+            }
+            
+            console.error('Audio error:', e);
+            let errorMsg = 'Playback Error';
+            if (e.target.error) {
+                switch (e.target.error.code) {
+                    case MediaError.MEDIA_ERR_ABORTED: errorMsg = 'Aborted'; break;
+                    case MediaError.MEDIA_ERR_NETWORK: errorMsg = 'Network Error'; break;
+                    case MediaError.MEDIA_ERR_DECODE: errorMsg = 'Decode Error'; break;
+                    case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED: errorMsg = 'Source Not Supported'; break;
+                    default: errorMsg = `Error Code ${e.target.error.code}`;
+                }
+            }
+            const stationNameDisplay = currentStationInfo ? currentStationInfo.name : 'Stream';
+            updateGeneralStatus(`Status: Error`, `${stationNameDisplay} (${errorMsg})`, false);
+            playerStatusArea.classList.add('error');
+
+            showError(`Playback failed for ${stationNameDisplay}: ${errorMsg}. Please try another channel.`);
+        }
+
+        /**
+         * Fetches radio station data from a published Google Sheet CSV.
+         */
+        async function fetchRadioStations() {
+            if (GOOGLE_SHEET_CSV_URL === 'YOUR_PUBLISHED_GOOGLE_SHEET_CSV_URL_HERE' || !GOOGLE_SHEET_CSV_URL) {
+                 showError('Google Sheet URL not set. Please check the GOOGLE_SHEET_CSV_URL constant.');
+                 return;
+            }
+            
+            showLoading("Loading stations from Google Sheet...");
+
+            try {
+                // Fetch the CSV file
+                const response = await fetch(GOOGLE_SHEET_CSV_URL);
+
+                if (!response.ok) {
+                    showError(`Failed to load stations: ${response.status}. Please ensure the Google Sheet is published to the web as CSV.`);
+                    return;
+                }
+
+                const csvText = await response.text();
+                
+                // Parse the CSV data
+                const records = parseCSV(csvText);
+
+                hideMessages();
+
+                if (records && records.length > 0) {
+                    updateGeneralStatus('Status: Ready', 'Select a station');
+                    radioTableBody.innerHTML = ''; 
+
+                    records.forEach(fields => {
+                        const stationName = fields[FIELD_NAME_NAME] || 'Unnamed Station';
+                        const streamUrl = fields[FIELD_NAME_STREAM_URL];
+                        // The icon URL is expected to be a direct URL text in the 'thumbsheet' column
+                        const iconUrl = fields[FIELD_NAME_ICON] || null; 
+
+                        // Only render stations that have a streaming URL
+                        if (streamUrl) {
+                            const row = radioTableBody.insertRow();
+                            row.dataset.streamUrl = streamUrl;
+                            row.dataset.stationName = stationName;
+                            if (iconUrl) row.dataset.iconUrl = iconUrl;
+
+                            // Cell 1: Icon
+                            const iconCell = row.insertCell(0);
+                            if (iconUrl) {
+                                const img = document.createElement('img');
+                                img.src = iconUrl;
+                                img.alt = stationName;
+                                img.classList.add('table-radio-icon');
+                                iconCell.appendChild(img);
+                            } else {
+                                const placeholder = document.createElement('span');
+                                placeholder.textContent = '📻'; 
+                                placeholder.classList.add('icon-placeholder');
+                                iconCell.appendChild(placeholder);
+                            }
+
+                            // Cell 2: Station Name
+                            const nameCell = row.insertCell(1);
+                            const nameSpan = document.createElement('span');
+                            nameSpan.textContent = stationName;
+                            
+                            // Add stream type badge
+                            if (isM3U8Stream(streamUrl)) {
+                                const badge = document.createElement('span');
+                                badge.textContent = 'M3U8';
+                                badge.classList.add('stream-type-badge');
+                                nameSpan.appendChild(badge);
+                            }
+                            
+                            nameCell.appendChild(nameSpan);
+
+                            // Cell 3: Actions (Play Button)
+                            const actionCell = row.insertCell(2);
+                            const playButton = document.createElement('button');
+                            playButton.textContent = 'Play';
+                            playButton.classList.add('play-station-button');
+                            playButton.addEventListener('click', () => handlePlayStation(row, stationName, streamUrl, iconUrl));
+                            actionCell.appendChild(playButton);
+                        }
+                    });
+                } else {
+                    updateGeneralStatus('Status: No Stations Found');
+                    showError('No valid radio stations found in the Google Sheet data.');
+                }
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                showError(`An unexpected error occurred: ${error.message}.`);
+            }
+        }
+
+        function handlePlayStation(row, stationName, streamUrl, iconUrl) {
+            // Clear any existing loading timeout
+            if (loadingTimeout) {
+                clearTimeout(loadingTimeout);
+            }
+            
+            // Set a timeout to show loading notification if station takes longer to load
+            loadingTimeout = setTimeout(() => {
+                showLoadingNotification();
+            }, 2000); // Show notification after 2 seconds of loading
+            
+            if (currentPlayingRow) {
+                currentPlayingRow.classList.remove('active-playing-row');
+                // Reset play button text
+                const prevPlayButton = currentPlayingRow.querySelector('.play-station-button');
+                if (prevPlayButton) {
+                    prevPlayButton.textContent = 'Play';
+                    prevPlayButton.classList.remove('playing');
+                }
+            }
+            
+            row.classList.add('active-playing-row');
+            currentPlayingRow = row;
+
+            // Update play button to show it's active
+            const playButton = row.querySelector('.play-station-button');
+            if (playButton) {
+                playButton.textContent = 'Playing';
+                playButton.classList.add('playing');
+            }
+
+            currentStationInfo = { name: stationName, iconUrl, streamUrl };
+
+            updateCurrentPlayerStatusUI(stationName, iconUrl);
+            showCurrentPlayerStatus();
+
+            updateGeneralStatus('Status: Loading...', stationName, false);
+
+            // Check if this is an M3U8 stream and initialize appropriate player
+            if (isM3U8Stream(streamUrl)) {
+                console.log("Initializing HLS player for M3U8 stream");
+                if (initHLSPlayer(streamUrl)) {
+                    audioPlayer.play().then(() => {
+                        // Clear the loading timeout and hide notification if shown
+                        clearTimeout(loadingTimeout);
+                        hideLoadingNotification();
+                        
+                        isPlaying = true;
+                        updateGeneralStatus('Status: Playing', stationName, true);
+                    }).catch(error => {
+                        // Clear the loading timeout and hide notification if shown
+                        clearTimeout(loadingTimeout);
+                        hideLoadingNotification();
+                        
+                        console.error("HLS playback failed:", error);
+                        updateGeneralStatus('Status: Error', `${stationName} (Playback failed)`);
+                        showError(`Failed to play ${stationName}. The stream might be unavailable.`);
+                    });
+                }
+            } else {
+                // Regular audio stream
+                console.log("Initializing regular audio player");
+                initAudioPlayer();
+                audioPlayer.src = streamUrl;
+                audioPlayer.load();
+
+                audioPlayer.play().then(() => {
+                    // Clear the loading timeout and hide notification if shown
+                    clearTimeout(loadingTimeout);
+                    hideLoadingNotification();
+                    
+                    isPlaying = true;
+                    updateGeneralStatus('Status: Playing', stationName, true);
+                }).catch(error => {
+                    // Clear the loading timeout and hide notification if shown
+                    clearTimeout(loadingTimeout);
+                    hideLoadingNotification();
+                    
+                    console.error("Playback failed:", error);
+                    updateGeneralStatus('Status: Paused', `${stationName} (Click to play)`);
+                });
+            }
+        }
+
+        function updateCurrentPlayerStatusUI(stationName, iconUrl) {
+            currentRadioNameSpan.textContent = stationName;
+            if (iconUrl) {
+                currentRadioIconImg.src = iconUrl;
+                currentRadioIconImg.style.display = 'block';
+            } else {
+                 currentRadioIconImg.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNTAiIGhlaWdodD0iNTAiIHZpZXdCb3g9IjAgMCA1MCA1MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjUwIiBoZWlnaHQ9IjUwIiByeD0iOCIgZmlsbD0iI0ZGRiIvPgo8cGF0aCBkPSJNMjUgMTVWMzVMMzUgMjVIMjVaIiBmaWxsPSIjMDA3QkZGIi8+Cjwvc3ZnPgo=';
+                 currentRadioIconImg.style.display = 'block';
+            }
+        }
+
+        function stopRadio() {
+            // Clear any loading timeout
+            if (loadingTimeout) {
+                clearTimeout(loadingTimeout);
+                hideLoadingNotification();
+            }
+            
+            if (audioPlayer) {
+                audioPlayer.pause();
+                audioPlayer.src = '';
+                audioPlayer.load();
+            }
+            
+            if (hlsPlayer) {
+                hlsPlayer.destroy();
+                hlsPlayer = null;
+            }
+            
+            isPlaying = false;
+
+            hideCurrentPlayerStatus();
+
+            if (currentPlayingRow) {
+                currentPlayingRow.classList.remove('active-playing-row');
+                // Reset play button text
+                const playButton = currentPlayingRow.querySelector('.play-station-button');
+                if (playButton) {
+                    playButton.textContent = 'Play';
+                    playButton.classList.remove('playing');
+                }
+                currentPlayingRow = null;
+            }
+            currentStationInfo = null;
+
+            updateGeneralStatus('Status: Stopped', 'Select a station', false);
+        }
+
+        stopRadioButton.addEventListener('click', stopRadio);
+
+        document.addEventListener('DOMContentLoaded', fetchRadioStations);
+    </script>
+</body>
+</html>
